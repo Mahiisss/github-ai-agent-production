@@ -1,0 +1,21 @@
+# ─── Core ───────────────────────────
+fastapi
+uvicorn
+pydantic
+requests
+python-dotenv
+
+# ─── AI Models ──────────────────────
+anthropic
+groq
+
+# ─── Vector DB / Embeddings ─────────
+qdrant-client
+sentence-transformers
+
+# ─── PostgreSQL (production DB — optional, SQLite fallback) ───
+# psycopg2-binary
+
+# ─── Security Agent tools (optional — gracefully skipped if missing) ───
+# pip-audit
+# detect-secrets
