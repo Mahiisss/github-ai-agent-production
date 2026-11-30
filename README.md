@@ -30,7 +30,8 @@ clone -> plan -> code fix -> test
                               |
                           reviewer (confidence score)
                               |
-              confidence > 0.85 & risk != high?
+   no secrets, tests not failing, risk != high?
+        (confidence >= REVIEWER_CONFIDENCE_THRESHOLD, default 0.4)
                     |                    |
                   YES                   NO
                     |                    |
@@ -103,8 +104,12 @@ main.py                   FastAPI endpoints, full pipeline orchestration
   cleanly to human review
 - Memory layer — remembers past fixes and reuses them as hints
 - Security agent gracefully skips any scanner tool that isn't installed
-- Reviewer agent hard-overrides AI approval if tests failed or a secret
-  was found — the AI is never blindly trusted
+- Reviewer agent hard-blocks only on leaked secrets or failing tests —
+  the AI is never blindly trusted
+- Pre-existing CVEs in a repo cap risk at "medium" and do not block a
+  dependency-upgrade PR
+- Confidence threshold is configurable via the REVIEWER_CONFIDENCE_THRESHOLD
+  env var (default 0.4)
 - Cloned repos always cleaned up (finally block), even on failure
 - Parallel dependency version lookups (fast even with many packages)
 
