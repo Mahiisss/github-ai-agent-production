@@ -55,7 +55,7 @@ Never. Every change goes through a new branch + Pull Request. A human always has
 
 ## Reliability / "Production-Grade" Claims
 
-**Q: What happens if the AI API (Claude) goes down?**
+**Q: What happens if the primary model API goes down?**
 The system automatically falls back to a secondary model (Groq). If both fail, the specific job fails cleanly with a clear error — it does not crash the server or corrupt the repo.
 
 **Q: What happens if GitHub or PyPI/NPM is slow or down?**
