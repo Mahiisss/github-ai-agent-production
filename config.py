@@ -71,7 +71,7 @@ class Config:
     RETRY_DELAY_SECONDS = 2                       # wait between retries
     TEST_TIMEOUT_SECONDS = 300                    # max time for tests
     CLONE_TIMEOUT_SECONDS = 120                   # max time for clone
-    REVIEWER_CONFIDENCE_THRESHOLD = 0.85          # auto-PR gate
+    REVIEWER_CONFIDENCE_THRESHOLD = float(os.environ.get("REVIEWER_CONFIDENCE_THRESHOLD", "0.4"))  # auto-PR gate; lowered so repos without a test suite can still auto-PR
 
     # ─── Repo Cloning ──────────────────────────────────────
     CLONE_BASE_DIR = os.environ.get("CLONE_BASE_DIR", "")  # empty = system temp

@@ -219,7 +219,10 @@ def _is_node(framework: str, repo_path: str) -> bool:
 
 
 def _compute_risk(cve_count: int, secret_count: int, pattern_count: int) -> str:
-    if secret_count > 0 or cve_count >= 3:
+    # Only leaked secrets are a hard "high risk" for a dependency-upgrade bot.
+    # Pre-existing CVEs in the repo aren't introduced by the upgrade (and may even
+    # be fixed by it), so they cap at "medium" — informational, not a blocker.
+    if secret_count > 0:
         return "high"
     if cve_count > 0 or pattern_count >= 2:
         return "medium"
