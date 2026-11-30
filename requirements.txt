@@ -1,17 +1,17 @@
 # ─── Core ───────────────────────────
-fastapi
-uvicorn
-pydantic
-requests
-python-dotenv
+fastapi==0.135.1
+uvicorn==0.42.0
+pydantic==2.12.5
+requests==2.32.5
+python-dotenv==1.2.2
 
 # ─── AI Models ──────────────────────
-anthropic
-groq
+anthropic==0.111.0
+groq==1.4.0
 
 # ─── Vector DB / Embeddings ─────────
-qdrant-client
-sentence-transformers
+qdrant-client==1.18.0
+sentence-transformers==5.6.0
 
 # ─── PostgreSQL (production DB — optional, SQLite fallback) ───
 # psycopg2-binary
