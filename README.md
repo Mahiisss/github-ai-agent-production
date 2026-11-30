@@ -1,47 +1,77 @@
-# AI DevOps Agent — Production
+# AI DevOps Agent
 
-Autonomous agent that upgrades dependencies and fixes bugs — with security
-scanning and AI-reviewed confidence scoring — then opens a PR.
+An autonomous multi-agent service that keeps GitHub repositories healthy. It clones a repo, finds outdated dependencies, upgrades them, runs the project's own tests, scans for security issues, has an AI reviewer score the change, and, if it is safe, opens a real pull request with an AI-written description.
+
+Built with Python and FastAPI. It is called by the TeslaLab backend, which queues scans for users.
+
+## How it works
+
+```
+clone -> plan -> code (upgrade) -> test
+                                    |
+                    tests failing?  -> stop, needs human review
+                                    |
+                              security scan
+                                    |
+                                 reviewer
+                                    |
+        no secrets + tests not failing + risk != high ?
+                    |                         |
+                  YES                         NO
+                    |                         |
+               open pull request       needs_human_review
+```
+
+| Stage | Agent | What it does |
+|---|---|---|
+| Plan | `planner_agent` | Prioritises which dependencies to upgrade |
+| Code | `code_agent` | Applies upgrades (AI-assisted, with a plain version-replace fallback) |
+| Test | `testing_agent` | Runs the repo's own test suite |
+| Security | `security_agent` | CVE scan (`pip-audit` / `npm audit`), secret detection, banned-pattern scan |
+| Review | `reviewer_agent` | Scores confidence and decides approve or human review |
+| Bug fix | `bug_fix_agent` | Autonomous multi-file bug-fix loop with a hard attempt limit |
+
+### Reviewer policy
+
+- Leaked secrets or failing tests always block the PR.
+- Pre-existing CVEs in a repo lower confidence slightly and cap risk at "medium". They do not block an upgrade PR, since the upgrade did not introduce them.
+- The approval threshold is set by `REVIEWER_CONFIDENCE_THRESHOLD` (default `0.4`).
 
 ## Setup
+
+Requirements: Python 3.10+, Git. Node.js and npm are needed to scan and test Node projects.
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env      # then fill in your keys
-```
-
-## Run
-
-```bash
 python main.py
 ```
 
-Server runs at `http://localhost:8001`
-Interactive API docs: `http://localhost:8001/docs`
+The server runs at `http://localhost:8001`. Interactive API docs are at `/docs`.
 
-## Pipeline
+### Configuration
 
-```
-clone -> plan -> code fix -> test
-                              |
-                  test fail? -> return early (needs review)
-                              |
-                        security scan
-                              |
-                          reviewer (confidence score)
-                              |
-   no secrets, tests not failing, risk != high?
-        (confidence >= REVIEWER_CONFIDENCE_THRESHOLD, default 0.4)
-                    |                    |
-                  YES                   NO
-                    |                    |
-                open PR          needs_human_review
-                                  (no PR opened)
-```
+Set these in `.env` (see `.env.example` for the full list):
 
-## Endpoints
+| Variable | Purpose |
+|---|---|
+| `ANTHROPIC_API_KEY` | Primary AI model |
+| `GROQ_API_KEY` | Fallback model if the primary fails |
+| `REVIEWER_CONFIDENCE_THRESHOLD` | Auto-PR confidence gate (default `0.4`) |
 
-### POST /run-agent — Dependency Upgrade
+Never commit `.env`. It is already in `.gitignore`.
+
+## API
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/run-agent` | Dependency upgrade pipeline |
+| `POST` | `/fix-bug` | Autonomous bug fix (multi-file, memory-assisted) |
+| `GET` | `/status` | Job history and stats |
+| `GET` | `/health` | Health check |
+
+Example `POST /run-agent` body:
+
 ```json
 {
   "repository": { "name": "repo", "owner": "user", "userId": 123 },
@@ -53,71 +83,42 @@ clone -> plan -> code fix -> test
 }
 ```
 
-### POST /fix-bug — Autonomous Bug Fix (multi-file, memory-assisted)
-```json
-{
-  "repository": { "name": "repo", "owner": "user", "userId": 123 },
-  "result": { "framework": "Python", "test_framework": "pytest" },
-  "error_logs": "optional build logs"
-}
-```
-
-### GET /status — Job history + stats dashboard
-### GET /health — Health check
-
-## Structure
+## Project structure
 
 ```
-config.py              Settings + API keys (.env loaded automatically)
-utils/
-  logger.py            Centralized logging
-  error_handler.py     Retry decorator + safe_run (never crash)
+main.py                 FastAPI endpoints and pipeline orchestration
+config.py               Settings (loads .env)
+agents/                 planner, code, testing, security, reviewer, bug_fix
 core/
-  llm_client.py        Claude primary, Groq fallback, robust JSON parsing
-  repo_cloner.py        Clone repos (Windows-safe cleanup, retry)
-  version_fetcher.py    Real PyPI/NPM versions (parallel lookups)
-  pr_creator.py          Branch + commit + push + PR
-  indexer.py             Qdrant semantic code search (multi-file bug tracing)
-agents/
-  planner_agent.py       Decide + prioritize dependency tasks
-  code_agent.py           Apply dependency upgrades (AI + fallback replace)
-  testing_agent.py        Run the repo's own test suite locally
-  bug_fix_agent.py        Autonomous multi-file bug-fix loop (memory-assisted)
-  security_agent.py       CVE scan, secret detection, banned-pattern scan
-  reviewer_agent.py       Confidence scoring + auto-approve/human-review gate
-database/
-  memory.py               SQLite — learns from past fixes, job history
-main.py                   FastAPI endpoints, full pipeline orchestration
+  llm_client.py         Claude primary, Groq fallback, robust JSON parsing
+  repo_cloner.py        Clone repos with cleanup and retry
+  version_fetcher.py    Real PyPI / npm versions (parallel lookups)
+  pr_creator.py         Branch, commit, push and open the PR
+  indexer.py            Qdrant semantic code search for bug tracing
+database/memory.py      SQLite memory of past fixes and job history
+utils/                  Logging and retry / error handling
 ```
 
-## Production features
+## Reliability and safety
 
-- Never crashes — every stage wrapped in error handling with safe fallbacks
-- Auto-retry on network/API failures (exponential backoff)
-- Claude -> Groq fallback if the primary AI model fails
-- GitHub token never leaked in logs or error messages
-- Numeric version comparison (0.9 < 0.10 handled correctly)
-- Auto-detects main vs master branch
-- Multi-file bug fixing — Qdrant search finds the real file even when the
-  error only points to a symptom in a different file
-- Bug-fix loop has a hard attempt limit (never loops forever) and escalates
-  cleanly to human review
-- Memory layer — remembers past fixes and reuses them as hints
-- Security agent gracefully skips any scanner tool that isn't installed
-- Reviewer agent hard-blocks only on leaked secrets or failing tests —
-  the AI is never blindly trusted
-- Pre-existing CVEs in a repo cap risk at "medium" and do not block a
-  dependency-upgrade PR
-- Confidence threshold is configurable via the REVIEWER_CONFIDENCE_THRESHOLD
-  env var (default 0.4)
-- Cloned repos always cleaned up (finally block), even on failure
-- Parallel dependency version lookups (fast even with many packages)
+- Every stage is wrapped in error handling with safe fallbacks.
+- Automatic retries with exponential backoff on network and API failures.
+- Claude to Groq fallback if the primary model fails.
+- GitHub tokens are never written to logs or error messages.
+- Numeric version comparison (0.9 < 0.10).
+- Detects `main` vs `master` automatically.
+- Scanners that are not installed are skipped gracefully.
+- Cloned repos are always cleaned up, even on failure.
 
-## Known limitations (honest)
+## Deployment notes
 
-- Tuned for Python and Node.js; other languages need test-runner detection added
-- Very large monorepos not yet stress-tested (indexing time, AI context limits)
-- Architectural/design bugs (race conditions, system-level issues) are harder
-  to fix than logic bugs
-- Memory store is SQLite (local file) — swap to PostgreSQL for multi-instance
-  production deployments
+Runs well as a `systemd` service on a small Linux VM. On a 1 GB instance, add swap, because the embedding model can exhaust memory. Install `nodejs`/`npm`, `pip-audit` and `detect-secrets` in the agent's environment so the security stage has its tools.
+
+The GitHub token used for a scan needs the `repo` scope, or the agent cannot push branches or open PRs.
+
+## Known limitations
+
+- Tuned for Python and Node.js. Other languages need test-runner detection added.
+- Very large monorepos are not stress-tested (indexing time, AI context limits).
+- Design-level bugs such as race conditions are harder to fix than logic bugs.
+- The memory store is local SQLite.
